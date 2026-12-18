@@ -1831,6 +1831,7 @@ select option, select optgroup{ color:#1A1A1A; background:#ffffff; }
 </nav>
 <nav class="tabs" data-group="addons" style="display:none;">
   <button class="tab-btn" data-tab="addonreport" onclick="switchTab('addonreport')">🎁 Add-on &amp; Incentives</button>
+  <button class="tab-btn" data-tab="addonpd" onclick="switchTab('addonpd')">🧪 Add-on P / D Tracking</button>
 </nav>
 
 <div class="nav-crumb" id="navCrumb"></div>
@@ -2209,7 +2210,7 @@ select option, select optgroup{ color:#1A1A1A; background:#ffffff; }
         </div>
 
         <div class="card cc-block collapsed">
-          <h2 class="cc-block-title" onclick="toggleCcBlock(this)"><span class="cc-ico">🤝</span> Loan Given <span class="tag">Up to 10 people</span><span class="cc-chev">▼</span></h2>
+          <h2 class="cc-block-title" onclick="toggleCcBlock(this)"><span class="cc-ico">🤝</span> Loan Given <span class="tag">Up to 50 people</span><span class="cc-chev">▼</span></h2>
           <div class="cc-block-body">
           <div id="loanRows"></div>
           <button class="btn ghost small" id="addLoanBtn" onclick="addLoanRow()">+ Add Person</button>
@@ -2633,6 +2634,44 @@ select option, select optgroup{ color:#1A1A1A; background:#ffffff; }
     <div class="card">
       <h2>🗓️ Attendance &amp; Salary <span class="tag">Monthly attendance, salary deduction, full-attendance bonus and meals</span></h2>
       <div id="attSalRoot"></div>
+    </div>
+  </section>
+
+  <!-- ===================== ADD-ON P / D TRACKING TAB ===================== -->
+  <section id="tab-addonpd" class="tab">
+    <div class="card cc-header-card">
+      <h2>🧪 Add-on P / D Tracking <span class="tag">Add-on P 20 ml &amp; Add-on D 20 ml — issued, sold &amp; balance per staff</span></h2>
+      <div class="row" style="margin-bottom:0;">
+        <div class="field"><label>Date</label><input type="date" id="apdDate"></div>
+        <div class="field"><label>Staff</label><select id="apdStaff"></select></div>
+        <div class="field"><label>Product</label>
+          <select id="apdProduct"><option value="P">Add-on P 20 ml (Petrol)</option><option value="D">Add-on D 20 ml (Diesel)</option></select></div>
+        <div class="field"><label>Entry type</label>
+          <select id="apdKind"><option value="issue">Issued to staff</option><option value="sale">Sold by staff</option><option value="return">Returned by staff</option></select></div>
+        <div class="field"><label>Quantity (pcs)</label><input type="number" id="apdQty" min="1" step="1" placeholder="0"></div>
+        <div class="field"><label>Note (optional)</label><input type="text" id="apdNote" placeholder="Note"></div>
+      </div>
+      <div style="margin-top:12px;"><button class="btn amber small" onclick="addAddonPDEntry()">+ Add Entry</button></div>
+    </div>
+
+    <div class="card">
+      <h2>📊 Staff-wise Stock <span class="tag">Opening + Issued − Sold − Returned = Balance with staff</span></h2>
+      <div class="row">
+        <div class="field"><label>Month</label><input type="month" id="apdMonth" onchange="renderAddonPDTab()"></div>
+        <div class="field"><label>Log filter — staff</label><select id="apdFilterStaff" onchange="renderAddonPDTab()"></select></div>
+      </div>
+      <div id="apdSummary"></div>
+    </div>
+
+    <div class="card">
+      <h2>🧾 Entry Log <span class="tag">Every entry for the selected month</span></h2>
+      <div class="ledger-wrap" style="overflow-x:auto;">
+        <table>
+          <thead><tr><th>Date</th><th>Staff</th><th>Product</th><th>Type</th><th class="num">Qty</th><th>Note</th><th></th></tr></thead>
+          <tbody id="apdLogBody"></tbody>
+        </table>
+      </div>
+      <div class="empty" id="apdLogEmpty" style="display:none;">No Add-on P / D entries for this month yet.</div>
     </div>
   </section>
 
@@ -3750,6 +3789,7 @@ let state = {
   noteGivenOut: [],
   duty: {},
   tankUpdates: [],
+  addonPD: [],     // [ {id, date, staffId, product:'P'|'D', kind:'issue'|'sale'|'return', qty, note, ts} ] — Add-on P 20 ml / Add-on D 20 ml tracking per staff
   pouchBoxes: {},  // { staffId: [ {id, issueDate, issueTime, effectiveIssueDate, remaining, status, closedDate, incentive, soldLog[]} ] }
   shiftPayout: {}, // { staffId: { date: {lube, water, breakfast} } } — EOD Shift Payout tracking
   qrScanLog: [],   // [{code, type, staffId, date, ts}] — every QR serial ever scanned, for dedup
@@ -4488,7 +4528,7 @@ const TAB_GROUPS = {
   sales:    ['sales','salesreport','tanks','dipchart','devices'],
   finance:  ['cash','surplus','onlinetotals','notestock','cashledger','buscash','luberegister','lubestock','lubeindent','eodloan'],
   staffops: ['staff','duty','attsal','admin'],
-  addons:   ['addonreport']
+  addons:   ['addonreport','addonpd']
 };
 function tabGroupOf(name){
   for(const g in TAB_GROUPS){ if(TAB_GROUPS[g].includes(name)) return g; }
@@ -4534,6 +4574,7 @@ function switchTab(name){
   if(name==='lubestock') refreshLubeStockFrame();
   if(name==='lubeindent') refreshLubeIndentFrame();
   if(name==='addonreport') renderAddonReportTab();
+  if(name==='addonpd') renderAddonPDTab();
 }
 // Small "Section > Tab" breadcrumb above the page content, kept in sync on
 // every switchTab() call. Purely a readability aid — the group pills and
@@ -7071,7 +7112,7 @@ function renderLoanRows(){
       </div>
     </div>`;
   }).join('');
-  document.getElementById('addLoanBtn').disabled = loanRows.length>=10;
+  document.getElementById('addLoanBtn').disabled = loanRows.length>=50;
 }
 function onLoanNameSelect(i, value){
   if(value==='__remove__'){
@@ -7155,7 +7196,7 @@ function onLoanFieldInput(i, field, value){
   calcCash();
 }
 function addLoanRow(){
-  if(loanRows.length>=10) return;
+  if(loanRows.length>=50) return;
   loanRows.push({name:'', amount:0, type:'loan', checked:false, note:'', customMode:false});
   renderLoanRows();
   calcCash();
@@ -7912,6 +7953,112 @@ function renderAddonMonthlySummary(){
   totalEl.textContent = '₹' + grandTotal;
   emptyEl.style.display = rows.length ? 'none' : 'block';
   renderAddonStreakLeaderboard();
+}
+
+/* ============== ADD-ON P / D TRACKING (20 ml pouches, per staff) ============== */
+// Two products: Add-on P 20 ml (petrol) and Add-on D 20 ml (diesel). Every
+// movement is one entry in state.addonPD (synced with the rest of state):
+//   issue  = given to a staff member    sale = sold by that staff member
+//   return = handed back by the staff member
+// Balance with a staff member = issued - sold - returned.
+const APD_PRODUCTS = { P:'Add-on P 20 ml', D:'Add-on D 20 ml' };
+const APD_KINDS = { issue:'Issued', sale:'Sold', return:'Returned' };
+function apdEntries(){ if(!Array.isArray(state.addonPD)) state.addonPD = []; return state.addonPD; }
+function apdStaffName(id){
+  const st = (state.staff||[]).find(x=>x.id===id);
+  return st ? st.name : '(removed staff)';
+}
+function apdFillStaffSelects(){
+  const list = visibleStaffList();
+  const sel = document.getElementById('apdStaff');
+  const fil = document.getElementById('apdFilterStaff');
+  const cur = sel.value, curF = fil.value;
+  sel.innerHTML = list.map(s=>`<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('');
+  fil.innerHTML = '<option value="">All staff</option>' + list.map(s=>`<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('');
+  if(cur && list.some(s=>s.id===cur)) sel.value = cur;
+  if(curF && list.some(s=>s.id===curF)) fil.value = curF;
+}
+function addAddonPDEntry(){
+  const date = document.getElementById('apdDate').value;
+  const staffId = document.getElementById('apdStaff').value;
+  const product = document.getElementById('apdProduct').value;
+  const kind = document.getElementById('apdKind').value;
+  const qty = Math.floor(Number(document.getElementById('apdQty').value));
+  const note = document.getElementById('apdNote').value.trim();
+  if(!date){ alert('Select a date.'); return; }
+  if(!staffId){ alert('Select a staff member first.'); return; }
+  if(!(qty > 0)){ alert('Enter a quantity greater than 0.'); return; }
+  if(kind !== 'issue'){
+    const held = apdBalance(staffId, product);
+    if(qty > held && !confirm('This staff member only holds ' + held + ' pcs of ' + APD_PRODUCTS[product] + ' but you are recording ' + qty + '. Save anyway?')) return;
+  }
+  apdEntries().push({ id:'apd_' + Date.now().toString(36) + Math.random().toString(36).slice(2,6), date, staffId, product, kind, qty, note, ts: Date.now() });
+  document.getElementById('apdQty').value = '';
+  document.getElementById('apdNote').value = '';
+  scheduleAutosave();
+  renderAddonPDTab();
+}
+function deleteAddonPDEntry(id){
+  if(!confirm('Delete this entry?')) return;
+  state.addonPD = apdEntries().filter(e=>e.id!==id);
+  scheduleAutosave();
+  renderAddonPDTab();
+}
+function apdDelta(e){ return e.kind==='issue' ? e.qty : -e.qty; }
+function apdBalance(staffId, product, uptoDateExclusive){
+  return apdEntries().reduce((s,e)=>{
+    if(e.staffId!==staffId || e.product!==product) return s;
+    if(uptoDateExclusive && !(e.date < uptoDateExclusive)) return s;
+    return s + apdDelta(e);
+  }, 0);
+}
+function renderAddonPDTab(){
+  if(!document.getElementById('apdStaff')) return;
+  apdFillStaffSelects();
+  const dateInp = document.getElementById('apdDate');
+  if(!dateInp.value) dateInp.value = todayStr();
+  const monthInp = document.getElementById('apdMonth');
+  if(!monthInp.value) monthInp.value = thisMonthStr();
+  const ym = monthInp.value;
+  const monthStart = ym + '-01';
+  const entries = apdEntries();
+
+  // staff ids to show: current staff + anyone who still has entries
+  const ids = visibleStaffList().map(s=>s.id);
+  entries.forEach(e=>{ if(!ids.includes(e.staffId)) ids.push(e.staffId); });
+
+  let html = '';
+  ['P','D'].forEach(prod=>{
+    const tot = {open:0, issue:0, sale:0, ret:0, bal:0};
+    const rows = ids.map(id=>{
+      const open = apdBalance(id, prod, monthStart);
+      let issue=0, sale=0, ret=0;
+      entries.forEach(e=>{
+        if(e.staffId!==id || e.product!==prod || e.date.slice(0,7)!==ym) return;
+        if(e.kind==='issue') issue += e.qty; else if(e.kind==='sale') sale += e.qty; else ret += e.qty;
+      });
+      const bal = open + issue - sale - ret;
+      tot.open+=open; tot.issue+=issue; tot.sale+=sale; tot.ret+=ret; tot.bal+=bal;
+      return `<tr><td>${escapeHtml(apdStaffName(id))}</td><td class="num">${open}</td><td class="num">${issue}</td><td class="num">${sale}</td><td class="num">${ret}</td><td class="num" style="font-weight:700;${bal<0?'color:var(--shortfall);':''}">${bal}</td></tr>`;
+    }).join('');
+    html += `<div class="hint" style="margin:10px 0 4px;font-weight:700;">${prod==='P'?'⛽':'🛢️'} ${APD_PRODUCTS[prod]}</div>
+    <div style="overflow-x:auto;"><table>
+      <thead><tr><th>Staff</th><th class="num">Opening</th><th class="num">Issued</th><th class="num">Sold</th><th class="num">Returned</th><th class="num">Balance</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="6">No staff found.</td></tr>'}</tbody>
+      <tfoot><tr style="font-weight:700;"><td>Total</td><td class="num">${tot.open}</td><td class="num">${tot.issue}</td><td class="num">${tot.sale}</td><td class="num">${tot.ret}</td><td class="num">${tot.bal}</td></tr></tfoot>
+    </table></div>`;
+  });
+  document.getElementById('apdSummary').innerHTML = html;
+
+  const fStaff = document.getElementById('apdFilterStaff').value;
+  const logRows = entries
+    .filter(e=>e.date.slice(0,7)===ym && (!fStaff || e.staffId===fStaff))
+    .sort((a,b)=> b.date.localeCompare(a.date) || (b.ts||0)-(a.ts||0));
+  document.getElementById('apdLogBody').innerHTML = logRows.map(e=>`
+    <tr><td>${escapeHtml(e.date)}</td><td>${escapeHtml(apdStaffName(e.staffId))}</td><td>${APD_PRODUCTS[e.product]||escapeHtml(e.product)}</td>
+    <td>${APD_KINDS[e.kind]||escapeHtml(e.kind)}</td><td class="num">${e.qty}</td><td>${escapeHtml(e.note||'')}</td>
+    <td><button class="btn danger" onclick="deleteAddonPDEntry('${escapeHtml(e.id)}')">Delete</button></td></tr>`).join('');
+  document.getElementById('apdLogEmpty').style.display = logRows.length ? 'none' : 'block';
 }
 
 /* ============== EOD SHIFT PAYOUT ============== */
