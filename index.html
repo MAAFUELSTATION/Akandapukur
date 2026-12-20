@@ -3831,6 +3831,7 @@ const SHIFTS = [{id:'morning', label:'Morning'}, {id:'afternoon', label:'Afterno
 let currentShift = 'morning';
 let sidCounter = 7;
 let ngoCounter = 1;
+const ADDON_D_PRICE = 35; // ₹ per Add-on D 20 ml packet given on loan
 let loanRows = []; 
 const CREDIT_CUSTOMERS = ["Ajij","Anwar","Badya Kuro","Bapon","BardhaMan Bus","Bhowmik Trading","BIMONL","Bisu","Chandan","Dadu nati","Gautam","Gona","Gopal Kaka","Haider","Hanif","Hapiz","Hasan Sik","Hasibul","HASIM","ILLAS","Jhangir","Jhontu","Khokon","Krishna","Loknath","MA TARA","Manik","Mati","Mintu Biz","MOlai","Momtaz","Mukto","NASIR","Nittul","Nojrul","Nowsaq","Parked Motor Van","PORIMOL","Rahul","Ram","Ramjan","Sayan Deulpara","School","Sunny","Susanta Pal","T-bull","Tomal","White Truck"];
 // Customer names added by a user via "+ Add new customer..." in the Loan
@@ -4755,7 +4756,7 @@ function renderAdminLoansTab(){
         <td>${escapeHtml(r.loan.name||'—')}</td>
         <td>${r.loan.type==='addon'?'Add-on':'Loan'}</td>
         <td class="num">${fmtNum(r.loan.amount||0)}</td>
-        <td>${escapeHtml(r.loan.note||'')}</td>
+        <td>${r.loan.addonD?'🛢️ Add-on D ×'+r.loan.addonD+' · ':''}${escapeHtml(r.loan.note||'')}</td>
         <td style="text-align:center;"><input type="checkbox" ${r.loan.checked?'checked':''} onchange="toggleAdminLoanChecked('${r.date}','${r.sid}',${r.idx},this.checked)"></td>
       </tr>`).join('');
   }
@@ -4793,7 +4794,7 @@ function openAllUncheckedLoansTab(){
       <td>${escapeHtml(r.loan.name||'—')}</td>
       <td>${r.loan.type==='addon'?'Add-on':'Loan'}</td>
       <td class="num">${escapeHtml(fmtNum(r.loan.amount||0))}</td>
-      <td>${escapeHtml(r.loan.note||'')}</td>
+      <td>${r.loan.addonD?'🛢️ Add-on D ×'+r.loan.addonD+' · ':''}${escapeHtml(r.loan.note||'')}</td>
       <td style="text-align:center;"><input type="checkbox" class="check-box" data-date="${escapeHtml(r.date)}" data-sid="${escapeHtml(r.sid)}" data-idx="${r.idx}"></td>
     </tr>`).join('') : `<tr><td colspan="7" class="empty">No unchecked loans found across any recorded day. 🎉</td></tr>`;
 
@@ -6891,7 +6892,7 @@ function renderCashTab(){
   document.getElementById('cashSavedHint').textContent = existing && existing.savedAt && !isLockedRecord ? 'Unlocked for correction — Save to record the change.' : '';
   renderCashCorrectionHistory(existing);
 
-  loanRows = existing && existing.loans && existing.loans.length ? existing.loans.map(l=>({name:l.name, amount:l.amount, type:l.type||'loan', checked:!!l.checked, note:l.note||'', customMode:false})) : [];
+  loanRows = existing && existing.loans && existing.loans.length ? existing.loans.map(l=>({name:l.name, amount:l.amount, addonD:l.addonD||0, type:l.type||'loan', checked:!!l.checked, note:l.note||'', customMode:false})) : [];
   if(loanRows.length===0) loanRows.push({name:'', amount:0, type:'loan', checked:false, note:'', customMode:false});
   renderLoanRows();
   // renderLoanRows() and the denom grid above both rebuild fresh HTML
@@ -7097,7 +7098,7 @@ function renderLoanRows(){
           <option value="__add_new__">+ Add new customer…</option>
           ${(!isCustom && r.name!=='' && customers.includes(r.name)) ? `<option value="__rename__">✎ Rename "${escapeHtml(r.name)}"…</option><option value="__remove__">🗑 Remove "${escapeHtml(r.name)}"</option>` : ''}
         </select>
-        <input type="number" min="0" step="0.01" placeholder="Amount ₹" value="${r.amount||0}" oninput="onLoanFieldInput(${i},'amount',this.value)">
+        <input type="number" min="0" step="0.01" placeholder="Amount ₹" data-loan-amt="${i}" value="${r.amount||0}" oninput="onLoanFieldInput(${i},'amount',this.value)">
         <select onchange="onLoanFieldInput(${i},'type',this.value)">
           <option value="loan" ${r.type!=='addon'?'selected':''}>Loan</option>
           <option value="addon" ${r.type==='addon'?'selected':''}>Add-on</option>
@@ -7109,6 +7110,11 @@ function renderLoanRows(){
       </div>` : ''}
       <div class="loan-note-row">
         <input type="text" placeholder="Note (optional)" value="${escapeHtml(r.note||'')}" oninput="onLoanFieldInput(${i},'note',this.value)">
+      </div>
+      <div class="loan-note-row" style="display:flex;align-items:center;gap:8px;">
+        <label style="font-size:12.5px;font-weight:600;color:var(--navy);white-space:nowrap;">🛢️ Add-on D packets <span style="font-weight:500;color:var(--muted);">(₹${ADDON_D_PRICE} each)</span></label>
+        <input type="number" min="0" step="1" placeholder="0" value="${r.addonD||0}" style="width:90px;" oninput="onLoanAddonDInput(${i},this.value)">
+        <span class="mono" data-addond-val="${i}" style="margin-left:auto;font-weight:700;color:var(--navy);white-space:nowrap;">= ${fmt((Number(r.addonD)||0)*ADDON_D_PRICE)}</span>
       </div>
     </div>`;
   }).join('');
@@ -7194,6 +7200,27 @@ function onLoanFieldInput(i, field, value){
   else if(field==='checked') loanRows[i][field] = !!value;
   else loanRows[i][field] = value;
   calcCash();
+}
+// Add-on D packets given on loan: the ₹35-per-packet value is shown beside
+// the packets (not added to the Amount field), and the packets leave the staff member's Add-on D stock
+// (recorded as a "Sold" entry in Add-on P / D Tracking).
+function onLoanAddonDInput(i, value){
+  const qty = Math.max(0, Math.floor(Number(value))||0);
+  loanRows[i].addonD = qty;
+  const valEl = document.querySelector('[data-addond-val="' + i + '"]');
+  if(valEl) valEl.textContent = '= ' + fmt(qty*ADDON_D_PRICE);
+  calcCash();
+}
+function syncAddonDTracking(date, staffId){
+  const srcKey = 'cashloan|' + date + '|' + staffId;
+  const list = apdEntries();
+  const given = loanRows.filter(r=>(Number(r.addonD)||0)>0);
+  const totalQty = given.reduce((t,r)=> t + (Number(r.addonD)||0), 0);
+  const idx = list.findIndex(e=>e.srcKey===srcKey);
+  if(totalQty<=0){ if(idx>=0) list.splice(idx,1); return; }
+  const note = 'On loan — ' + given.map(r=>(r.name||'?') + ' ×' + r.addonD).join(', ');
+  if(idx>=0){ list[idx].qty = totalQty; list[idx].note = note; }
+  else list.push({ id:'apd_' + Date.now().toString(36) + Math.random().toString(36).slice(2,6), date, staffId, product:'D', kind:'sale', qty:totalQty, note, ts:Date.now(), srcKey });
 }
 function addLoanRow(){
   if(loanRows.length>=50) return;
@@ -7395,6 +7422,7 @@ function calcCash(){
     // corrections as soon as someone started editing an unlocked record.
     if(prevRec && prevRec.corrections) rec.corrections = prevRec.corrections;
     state.cash[date][staffId] = rec;
+    syncAddonDTracking(date, staffId);
   }
 
   scheduleAutosave();
@@ -7420,7 +7448,7 @@ function buildCashRecord(c){
     onlineAmt2: c.onlineAmt2,
     onlineCounter: c.onlineCounter,
     onlineCounter2: c.onlineCounter2,
-    loans: loanRows.filter(r=>r.name.trim()!=='' || r.amount>0).map(r=>({name:r.name, amount:r.amount, type:r.type||'loan', checked:!!r.checked, note:r.note||''})),
+    loans: loanRows.filter(r=>r.name.trim()!=='' || r.amount>0 || r.addonD>0).map(r=>({name:r.name, amount:r.amount, addonD:Number(r.addonD)||0, type:r.type||'loan', checked:!!r.checked, note:r.note||''})),
     loan: c.loanTotal,
     deposit: c.deposit,
     salesAmount: c.salesAmount,
@@ -7477,6 +7505,7 @@ function saveCash(){
   }
 
   state.cash[date][staffId] = rec;
+  syncAddonDTracking(date, staffId);
   // Saving re-locks the record — a correction is a one-time, logged
   // action, not a standing "editable" state to leave open. This is folded
   // into the very same autosave as the record itself (not a separate
