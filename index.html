@@ -5997,16 +5997,16 @@ function markStaffPresentFromNozzle(date, staffId){
     a.auto[m][staffId][d] = true;
   }
 }
-// When a staff member is removed from a nozzle (deselected or replaced), undo the
-// automatic Present — but only if that P was set automatically, is still a plain
-// P (not changed by hand to A / ½ / L), and the person isn't assigned to any
-// other nozzle/shift on the same date.
+// When a staff member is removed from a nozzle (deselected or replaced), their
+// Present for that date goes back to BLANK (not Absent / Leave) — unless they are
+// still assigned to another nozzle/shift that day, or the day was changed by hand
+// to A / ½ / L.
 function unmarkStaffPresentFromNozzle(date, staffId){
   if(!date || !staffId) return;
   const a = state.attSal;
-  if(!a || !a.auto) return;
+  if(!a || !a.att) return;
   const m = date.slice(0,7), d = parseInt(date.slice(8,10), 10);
-  if(!d || !a.auto[m] || !a.auto[m][staffId] || !a.auto[m][staffId][d]) return;
+  if(!d) return;
   const day = state.sales && state.sales[date];
   if(day){
     for(const shift of Object.keys(day)){
@@ -6014,10 +6014,11 @@ function unmarkStaffPresentFromNozzle(date, staffId){
       if(as && Object.values(as).includes(staffId)) return; // still assigned somewhere that day
     }
   }
-  const row = a.att && a.att[m] && a.att[m][staffId];
+  const row = a.att[m] && a.att[m][staffId];
   if(row && row[d] === 'P') delete row[d];
-  delete a.auto[m][staffId][d];
-  if(window.renderAttSalTab && document.getElementById('attSalRoot') && document.getElementById('attSalRoot').childElementCount) { try{ window.renderAttSalTab(); }catch(e){} }
+  if(a.auto && a.auto[m] && a.auto[m][staffId]) delete a.auto[m][staffId][d];
+  const r = document.getElementById('attSalRoot');
+  if(window.renderAttSalTab && r && r.childElementCount){ try{ window.renderAttSalTab(); }catch(e){} }
 }
 function onAssignChange(el){
   const date = document.getElementById('salesDate').value;
@@ -9613,5 +9614,81 @@ initBusCashFrame();
 })();
 </script>
 
+
+<!-- ===== Daily 10 PM meal-marking reminder (admin only) ===== -->
+<style>
+#mealReminder{position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:100000;display:none;max-width:min(560px,94vw);background:#7c2d12;color:#fff;border-radius:12px;padding:12px 14px;box-shadow:0 8px 28px rgba(0,0,0,.35);font-size:14px;line-height:1.4}
+#mealReminder b{display:block;font-size:15px;margin-bottom:2px}
+#mealReminder .mr-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+#mealReminder button{border:0;border-radius:8px;padding:7px 12px;font-weight:600;font-size:13px;cursor:pointer;background:#fff;color:#7c2d12}
+#mealReminder button.mr-sec{background:rgba(255,255,255,.18);color:#fff}
+</style>
+<div id="mealReminder" role="alert">
+  <b>🍽️ Meal marking reminder</b>
+  <span id="mealReminderText"></span>
+  <div class="mr-btns">
+    <button type="button" id="mrOpen">Open Meals</button>
+    <button type="button" class="mr-sec" id="mrSnooze">Remind in 30 min</button>
+    <button type="button" class="mr-sec" id="mrDismiss">Dismiss for today</button>
+    <button type="button" class="mr-sec" id="mrNotif" style="display:none">Enable phone alerts</button>
+  </div>
+</div>
+<script>
+(function(){
+  var HOUR = 22;                       // 10 PM local time
+  var snoozeUntil = 0, notified = '';
+  function pad(n){ return String(n).padStart(2,'0'); }
+  function today(){ var t = new Date(); return t.getFullYear()+'-'+pad(t.getMonth()+1)+'-'+pad(t.getDate()); }
+  function key(){ return 'mealReminderDone_' + today(); }
+  function done(){ try{ return localStorage.getItem(key()) === '1'; }catch(e){ return false; } }
+  function setDone(){ try{ localStorage.setItem(key(),'1'); }catch(e){} }
+  function pending(){
+    // staff whose meal for today is still blank
+    var t = new Date(), m = t.getFullYear()+'-'+pad(t.getMonth()+1), d = t.getDate(), out = [];
+    var meal = (state.attSal && state.attSal.meal && state.attSal.meal[m]) || {};
+    (state.staff || []).forEach(function(s){
+      if(typeof isVisibleStaffId === 'function' && !isVisibleStaffId(s.id)) return;
+      if(!(meal[s.id] && meal[s.id][d])) out.push(s.name);
+    });
+    return out;
+  }
+  function hide(){ document.getElementById('mealReminder').style.display = 'none'; }
+  function show(names){
+    var el = document.getElementById('mealReminder');
+    document.getElementById('mealReminderText').textContent =
+      "It's 10 PM — please mark today's meals (Eaten / Not eaten)" + (names.length ? ' for: ' + names.join(', ') + '.' : '.');
+    el.style.display = 'block';
+    var nb = document.getElementById('mrNotif');
+    nb.style.display = (window.Notification && Notification.permission === 'default') ? '' : 'none';
+    if(window.Notification && Notification.permission === 'granted' && notified !== today()){
+      notified = today();
+      try{ new Notification('Meal marking reminder', {body: "It's 10 PM — mark today's meals."}); }catch(e){}
+    }
+  }
+  function check(){
+    try{
+      if(typeof isAdmin !== 'function' || !isAdmin() || typeof state === 'undefined') return hide();
+      var t = new Date();
+      if(t.getHours() < HOUR || done() || Date.now() < snoozeUntil) return hide();
+      var names = pending();
+      if(!names.length){ setDone(); return hide(); }   // everyone already marked
+      show(names);
+    }catch(e){}
+  }
+  document.getElementById('mrOpen').onclick = function(){
+    hide();
+    if(typeof switchTab === 'function') switchTab('attsal');
+    setTimeout(function(){ var b = document.querySelector('#attSalRoot [data-sub="meal"]'); if(b) b.click(); }, 50);
+  };
+  document.getElementById('mrSnooze').onclick = function(){ snoozeUntil = Date.now() + 30*60*1000; hide(); };
+  document.getElementById('mrDismiss').onclick = function(){ setDone(); hide(); };
+  document.getElementById('mrNotif').onclick = function(){
+    try{ Notification.requestPermission().then(function(){ document.getElementById('mrNotif').style.display = 'none'; }); }catch(e){}
+  };
+  setInterval(check, 30000);
+  setTimeout(check, 4000);
+  document.addEventListener('visibilitychange', function(){ if(!document.hidden) check(); });
+})();
+</script>
 </body>
 </html>
