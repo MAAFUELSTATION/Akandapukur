@@ -5127,6 +5127,8 @@ function escapeHtml(str){
         map[month] = map[month] || {}; map[month][id] = map[month][id] || {};
         var nx = (kind === 'att' ? NEXT : MNEXT)[map[month][id][day] || ''];
         if(nx) map[month][id][day] = nx; else delete map[month][id][day];
+        // a hand-edited cell is no longer "auto" — leave it alone from now on
+        if(kind === 'att' && d.auto && d.auto[month] && d.auto[month][id]) delete d.auto[month][id][day];
         save(); render();
       }
     });
@@ -5986,12 +5988,43 @@ function markStaffPresentFromNozzle(date, staffId){
   if(!d) return;
   if(!a.att[m]) a.att[m] = {};
   if(!a.att[m][staffId]) a.att[m][staffId] = {};
-  if(!a.att[m][staffId][d]) a.att[m][staffId][d] = 'P';
+  if(!a.att[m][staffId][d]){
+    a.att[m][staffId][d] = 'P';
+    // remember this P came from a nozzle assignment, so un-assigning can undo it
+    if(!a.auto || typeof a.auto !== 'object') a.auto = {};
+    if(!a.auto[m]) a.auto[m] = {};
+    if(!a.auto[m][staffId]) a.auto[m][staffId] = {};
+    a.auto[m][staffId][d] = true;
+  }
+}
+// When a staff member is removed from a nozzle (deselected or replaced), undo the
+// automatic Present — but only if that P was set automatically, is still a plain
+// P (not changed by hand to A / ½ / L), and the person isn't assigned to any
+// other nozzle/shift on the same date.
+function unmarkStaffPresentFromNozzle(date, staffId){
+  if(!date || !staffId) return;
+  const a = state.attSal;
+  if(!a || !a.auto) return;
+  const m = date.slice(0,7), d = parseInt(date.slice(8,10), 10);
+  if(!d || !a.auto[m] || !a.auto[m][staffId] || !a.auto[m][staffId][d]) return;
+  const day = state.sales && state.sales[date];
+  if(day){
+    for(const shift of Object.keys(day)){
+      const as = day[shift] && day[shift].assign;
+      if(as && Object.values(as).includes(staffId)) return; // still assigned somewhere that day
+    }
+  }
+  const row = a.att && a.att[m] && a.att[m][staffId];
+  if(row && row[d] === 'P') delete row[d];
+  delete a.auto[m][staffId][d];
+  if(window.renderAttSalTab && document.getElementById('attSalRoot') && document.getElementById('attSalRoot').childElementCount) { try{ window.renderAttSalTab(); }catch(e){} }
 }
 function onAssignChange(el){
   const date = document.getElementById('salesDate').value;
   const sd = ensureShiftData(date, currentShift);
+  const prevStaff = sd.assign[el.dataset.nz];
   sd.assign[el.dataset.nz] = el.value;
+  if(prevStaff && prevStaff !== el.value) unmarkStaffPresentFromNozzle(date, prevStaff);
   markStaffPresentFromNozzle(date, el.value);
   // A staff name was picked — lock the dropdown again (an admin unlock is one-shot).
   staffUnlocked.delete(el.dataset.nz);
