@@ -5974,10 +5974,25 @@ function renderNozzleAssignTable(date, shift){
   const units = [...new Set(NOZZLES.map(nz=>nz.unit))];
   document.getElementById('nozzleAssignTable').innerHTML = units.map(unitPanelHtml).join('');
 }
+// Picking a staff member on a nozzle in Daily Nozzle Sales marks them Present
+// (P) for that date in Attendance & Salary. Only a blank day is filled in —
+// an A / ½ / L already entered by hand is left alone.
+function markStaffPresentFromNozzle(date, staffId){
+  if(!date || !staffId) return;
+  if(!state.attSal || typeof state.attSal !== 'object') state.attSal = {};
+  const a = state.attSal;
+  if(!a.att || typeof a.att !== 'object') a.att = {};
+  const m = date.slice(0,7), d = parseInt(date.slice(8,10), 10);
+  if(!d) return;
+  if(!a.att[m]) a.att[m] = {};
+  if(!a.att[m][staffId]) a.att[m][staffId] = {};
+  if(!a.att[m][staffId][d]) a.att[m][staffId][d] = 'P';
+}
 function onAssignChange(el){
   const date = document.getElementById('salesDate').value;
   const sd = ensureShiftData(date, currentShift);
   sd.assign[el.dataset.nz] = el.value;
+  markStaffPresentFromNozzle(date, el.value);
   // A staff name was picked — lock the dropdown again (an admin unlock is one-shot).
   staffUnlocked.delete(el.dataset.nz);
   renderNozzleAssignTable(date, currentShift);
