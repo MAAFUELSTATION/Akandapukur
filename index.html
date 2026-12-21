@@ -4755,16 +4755,19 @@ function renderAdminLoansTab(){
 
   renderLoanCustomerBox(recsForDate, statusFilter);
   const custKey = n => String(n||'').trim().replace(/\s+/g,' ').toLowerCase();
-  const addonQtyByCust = {};
+  const addonQtyByCust = {}, cashByCust = {};
   Object.values(recsForDate).forEach(rec=>(rec.loans||[]).forEach(l=>{
     if(!l || !custKey(l.name)) return;
     if(statusFilter==='checked' && !l.checked) return;
     if(statusFilter==='unchecked' && l.checked) return;
     addonQtyByCust[custKey(l.name)] = (addonQtyByCust[custKey(l.name)]||0) + (Number(l.addonD)||0);
+    cashByCust[custKey(l.name)] = (cashByCust[custKey(l.name)]||0) + (Number(l.amount)||0);
   }));
   const addonTotalNote = name => {
-    const q = addonQtyByCust[custKey(name)];
-    return q ? `<div style="font-weight:600;color:var(--navy);">Customer add-on total: ×${q} = ${fmt(q*ADDON_D_PRICE)}</div>` : '';
+    const k = custKey(name);
+    if(!k) return '';
+    const q = addonQtyByCust[k]||0, cash = cashByCust[k]||0;
+    return `<div style="font-weight:600;color:var(--navy);">Total with add-on: ${fmt(cash+q*ADDON_D_PRICE)}${q ? ` (loan ${fmt(cash)} + add-on ×${q} ${fmt(q*ADDON_D_PRICE)})` : ''}</div>`;
   };
 
   const empty = document.getElementById('adminLoansEmpty');
@@ -4803,18 +4806,19 @@ function renderLoanCustomerBox(recs, statusFilter){
       if(statusFilter==='checked' && !l.checked) return;
       if(statusFilter==='unchecked' && l.checked) return;
       const key = name.toLowerCase();
-      const c = map.get(key) || {name, cash:0, addon:0, staff:new Map()};
+      const c = map.get(key) || {name, cash:0, addon:0, count:0, staff:new Map()};
+      c.count++;
       c.cash += Number(l.amount)||0;
       c.addon += (Number(l.addonD)||0) * ADDON_D_PRICE;
       c.staff.set(sid, (c.staff.get(sid)||0) + (Number(l.amount)||0) + (Number(l.addonD)||0) * ADDON_D_PRICE);
       map.set(key, c);
     });
   });
-  const list = [...map.values()].sort((a,b)=> b.staff.size-a.staff.size || (b.cash+b.addon)-(a.cash+a.addon));
+  const list = [...map.values()].filter(c=>c.count>1).sort((a,b)=> b.staff.size-a.staff.size || (b.cash+b.addon)-(a.cash+a.addon));
   box.style.display = list.length ? '' : 'none';
   box.innerHTML = '<h3>Customer totals</h3>' + list.map(c=>`
     <div class="cust-item">
-      <div class="top"><span>${escapeHtml(c.name)}</span><span class="mono">${fmt(c.cash+c.addon)}</span></div>
+      <div class="top"><span>${escapeHtml(c.name)} (${c.count}×)</span><span class="mono">${fmt(c.cash+c.addon)}</span></div>
       <small>Loan ${fmt(c.cash)} + Add-on ${fmt(c.addon)}</small>
       ${[...c.staff].map(([sid,amt])=>`<small>• ${escapeHtml(staffNameById(sid))}: ${fmt(amt)}</small>`).join('')}
     </div>`).join('');
