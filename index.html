@@ -683,13 +683,14 @@
   .loan-note-row input:focus{color:var(--ink);}
   @media(max-width:760px){.loan-row{grid-template-columns:1fr 1fr;}}
   .loan-total-line{display:flex;justify-content:space-between;font-weight:700;padding-top:6px;font-size:13.5px;}
-  .loan-split{display:flex;gap:12px;align-items:flex-start;}
-  .cust-box{flex:0 0 220px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#FAF9F3;color:var(--ink);font-size:12.5px;max-height:420px;overflow-y:auto;}
+  #tab-eodloan.active.has-box{display:flex;gap:12px;align-items:flex-start;margin-left:calc(-1 * clamp(0px, (100vw - 100%) / 2 - 10px, 232px));}
+  #tab-eodloan > .card{flex:1;min-width:0;}
+  .cust-box{flex:0 0 220px;position:sticky;top:12px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#FAF9F3;color:var(--ink);font-size:12.5px;max-height:80vh;overflow-y:auto;}
   .cust-box h3{margin:0 0 4px;font-size:13px;color:var(--navy);}
   .cust-item{border-top:1px solid var(--line);padding:6px 0;}
   .cust-item .top{display:flex;justify-content:space-between;gap:8px;font-weight:700;}
   .cust-item small{display:block;color:var(--muted);}
-  @media(max-width:760px){.loan-split{flex-direction:column;align-items:stretch;}.cust-box{flex:none;max-height:240px;}}
+  @media(max-width:900px){#tab-eodloan.active.has-box{flex-direction:column;align-items:stretch;margin-left:0;}.cust-box{flex:none;position:static;max-height:240px;margin-bottom:0;}}
   th.num{text-align:right;}
 
   /* ===== Daily Sales tab — mobile-friendly redesign ===== */
@@ -2393,6 +2394,7 @@ select option, select optgroup{ color:#1A1A1A; background:#ffffff; }
 
   <!-- ===================== EOD LOAN TAB (admin-only) ===================== -->
   <section id="tab-eodloan" class="tab">
+      <aside class="cust-box" id="adminLoansCustBox" style="display:none;"></aside>
     <div class="card">
       <h2>🧾 EOD Loan <span class="tag">Today's loan &amp; add-on entries — tap 📅 to browse past days</span></h2>
       <div class="row" style="align-items:end;">
@@ -2417,7 +2419,6 @@ select option, select optgroup{ color:#1A1A1A; background:#ffffff; }
       </div>
       <div class="hint" id="adminLoansDateLabel" style="margin-bottom:10px;font-weight:600;color:var(--navy);"></div>
       <div class="loan-split">
-      <aside class="cust-box" id="adminLoansCustBox" style="display:none;"></aside>
       <div style="overflow-x:auto;flex:1;min-width:0;">
       <table>
         <thead>
@@ -4814,8 +4815,9 @@ function renderLoanCustomerBox(recs, statusFilter){
       map.set(key, c);
     });
   });
-  const list = [...map.values()].filter(c=>c.count>1).sort((a,b)=> b.staff.size-a.staff.size || (b.cash+b.addon)-(a.cash+a.addon));
+  const list = [...map.values()].filter(c=>c.staff.size>1).sort((a,b)=> b.staff.size-a.staff.size || (b.cash+b.addon)-(a.cash+a.addon));
   box.style.display = list.length ? '' : 'none';
+  box.parentElement.classList.toggle('has-box', list.length>0);
   box.innerHTML = '<h3>Customer totals</h3>' + list.map(c=>`
     <div class="cust-item">
       <div class="top"><span>${escapeHtml(c.name)} (${c.count}×)</span><span class="mono">${fmt(c.cash+c.addon)}</span></div>
