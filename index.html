@@ -4815,12 +4815,13 @@ function renderLoanCustomerBox(recs, statusFilter){
       map.set(key, c);
     });
   });
-  const list = [...map.values()].filter(c=>c.staff.size>1).sort((a,b)=> b.staff.size-a.staff.size || (b.cash+b.addon)-(a.cash+a.addon));
+  const list = [...map.values()].filter(c=>c.count>1).sort((a,b)=> b.staff.size-a.staff.size || (b.cash+b.addon)-(a.cash+a.addon));
   box.style.display = list.length ? '' : 'none';
   box.parentElement.classList.toggle('has-box', list.length>0);
   box.innerHTML = '<h3>Customer totals</h3>' + list.map(c=>`
     <div class="cust-item">
       <div class="top"><span>${escapeHtml(c.name)} (${c.count}×)</span><span class="mono">${fmt(c.cash+c.addon)}</span></div>
+      <small style="font-weight:600;">${c.staff.size>1 ? "From different staff" : "Same staff, more than once"}</small>
       <small>Loan ${fmt(c.cash)} + Add-on ${fmt(c.addon)}</small>
       ${[...c.staff].map(([sid,amt])=>`<small>• ${escapeHtml(staffNameById(sid))}: ${fmt(amt)}</small>`).join('')}
     </div>`).join('');
