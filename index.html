@@ -683,6 +683,13 @@
   .loan-note-row input:focus{color:var(--ink);}
   @media(max-width:760px){.loan-row{grid-template-columns:1fr 1fr;}}
   .loan-total-line{display:flex;justify-content:space-between;font-weight:700;padding-top:6px;font-size:13.5px;}
+  .loan-split{display:flex;gap:12px;align-items:flex-start;}
+  .cust-box{flex:0 0 220px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#FAF9F3;color:var(--ink);font-size:12.5px;max-height:420px;overflow-y:auto;}
+  .cust-box h3{margin:0 0 4px;font-size:13px;color:var(--navy);}
+  .cust-item{border-top:1px solid var(--line);padding:6px 0;}
+  .cust-item .top{display:flex;justify-content:space-between;gap:8px;font-weight:700;}
+  .cust-item small{display:block;color:var(--muted);}
+  @media(max-width:760px){.loan-split{flex-direction:column;align-items:stretch;}.cust-box{flex:none;max-height:240px;}}
   th.num{text-align:right;}
 
   /* ===== Daily Sales tab — mobile-friendly redesign ===== */
@@ -2409,13 +2416,16 @@ select option, select optgroup{ color:#1A1A1A; background:#ffffff; }
         </div>
       </div>
       <div class="hint" id="adminLoansDateLabel" style="margin-bottom:10px;font-weight:600;color:var(--navy);"></div>
-      <div style="overflow-x:auto;">
+      <div class="loan-split">
+      <aside class="cust-box" id="adminLoansCustBox" style="display:none;"></aside>
+      <div style="overflow-x:auto;flex:1;min-width:0;">
       <table>
         <thead>
           <tr><th>Date</th><th>Staff</th><th>Person</th><th>Type</th><th class="num">Amount ₹</th><th>Note</th><th>Checked</th></tr>
         </thead>
         <tbody id="adminLoansBody"></tbody>
       </table>
+      </div>
       </div>
       <div class="empty" id="adminLoansEmpty" style="display:none;">No loan entries found for this day.</div>
       <div class="loan-total-line"><span>Total (filtered)</span><span class="mono" id="adminLoansTotal">₹0.00</span></div>
@@ -4743,6 +4753,20 @@ function renderAdminLoansTab(){
     });
   });
 
+  renderLoanCustomerBox(recsForDate, statusFilter);
+  const custKey = n => String(n||'').trim().replace(/\s+/g,' ').toLowerCase();
+  const addonQtyByCust = {};
+  Object.values(recsForDate).forEach(rec=>(rec.loans||[]).forEach(l=>{
+    if(!l || !custKey(l.name)) return;
+    if(statusFilter==='checked' && !l.checked) return;
+    if(statusFilter==='unchecked' && l.checked) return;
+    addonQtyByCust[custKey(l.name)] = (addonQtyByCust[custKey(l.name)]||0) + (Number(l.addonD)||0);
+  }));
+  const addonTotalNote = name => {
+    const q = addonQtyByCust[custKey(name)];
+    return q ? `<div style="font-weight:600;color:var(--navy);">Customer add-on total: ×${q} = ${fmt(q*ADDON_D_PRICE)}</div>` : '';
+  };
+
   const empty = document.getElementById('adminLoansEmpty');
   if(rows.length===0){
     body.innerHTML='';
@@ -4756,7 +4780,7 @@ function renderAdminLoansTab(){
         <td>${escapeHtml(r.loan.name||'—')}</td>
         <td>${r.loan.type==='addon'?'Add-on':'Loan'}</td>
         <td class="num">${fmtNum(r.loan.amount||0)}</td>
-        <td>${r.loan.addonD?'🛢️ Add-on D ×'+r.loan.addonD+' · ':''}${escapeHtml(r.loan.note||'')}</td>
+        <td>${r.loan.addonD?'🛢️ Add-on D ×'+r.loan.addonD+' = '+fmt(r.loan.addonD*ADDON_D_PRICE)+' · ':''}${escapeHtml(r.loan.note||'')}${addonTotalNote(r.loan.name)}</td>
         <td style="text-align:center;"><input type="checkbox" ${r.loan.checked?'checked':''} onchange="toggleAdminLoanChecked('${r.date}','${r.sid}',${r.idx},this.checked)"></td>
       </tr>`).join('');
   }
@@ -4765,6 +4789,35 @@ function renderAdminLoansTab(){
   const outstanding = rows.reduce((s,r)=> s + (r.loan.checked ? 0 : (Number(r.loan.amount)||0)), 0);
   document.getElementById('adminLoansTotal').textContent = fmt(total);
   document.getElementById('adminLoansOutstanding').textContent = fmt(outstanding);
+}
+// Per-customer totals for the viewed day, combined across ALL staff
+// (the staff filter is ignored on purpose): cash loan + Add-on D value.
+function renderLoanCustomerBox(recs, statusFilter){
+  const box = document.getElementById('adminLoansCustBox');
+  if(!box) return;
+  const map = new Map();
+  Object.entries(recs).forEach(([sid,rec])=>{
+    (rec.loans||[]).forEach(l=>{
+      const name = String((l && l.name) || '').trim().replace(/\s+/g,' ');
+      if(!name) return;
+      if(statusFilter==='checked' && !l.checked) return;
+      if(statusFilter==='unchecked' && l.checked) return;
+      const key = name.toLowerCase();
+      const c = map.get(key) || {name, cash:0, addon:0, staff:new Map()};
+      c.cash += Number(l.amount)||0;
+      c.addon += (Number(l.addonD)||0) * ADDON_D_PRICE;
+      c.staff.set(sid, (c.staff.get(sid)||0) + (Number(l.amount)||0) + (Number(l.addonD)||0) * ADDON_D_PRICE);
+      map.set(key, c);
+    });
+  });
+  const list = [...map.values()].sort((a,b)=> b.staff.size-a.staff.size || (b.cash+b.addon)-(a.cash+a.addon));
+  box.style.display = list.length ? '' : 'none';
+  box.innerHTML = '<h3>Customer totals</h3>' + list.map(c=>`
+    <div class="cust-item">
+      <div class="top"><span>${escapeHtml(c.name)}</span><span class="mono">${fmt(c.cash+c.addon)}</span></div>
+      <small>Loan ${fmt(c.cash)} + Add-on ${fmt(c.addon)}</small>
+      ${[...c.staff].map(([sid,amt])=>`<small>• ${escapeHtml(staffNameById(sid))}: ${fmt(amt)}</small>`).join('')}
+    </div>`).join('');
 }
 // Scans state.cash across EVERY date (not just the currently-viewed day in
 // the EOD Loan tab) and opens a standalone report of every unchecked
@@ -4794,7 +4847,7 @@ function openAllUncheckedLoansTab(){
       <td>${escapeHtml(r.loan.name||'—')}</td>
       <td>${r.loan.type==='addon'?'Add-on':'Loan'}</td>
       <td class="num">${escapeHtml(fmtNum(r.loan.amount||0))}</td>
-      <td>${r.loan.addonD?'🛢️ Add-on D ×'+r.loan.addonD+' · ':''}${escapeHtml(r.loan.note||'')}</td>
+      <td>${r.loan.addonD?'🛢️ Add-on D ×'+r.loan.addonD+' = '+fmt(r.loan.addonD*ADDON_D_PRICE)+' · ':''}${escapeHtml(r.loan.note||'')}</td>
       <td style="text-align:center;"><input type="checkbox" class="check-box" data-date="${escapeHtml(r.date)}" data-sid="${escapeHtml(r.sid)}" data-idx="${r.idx}"></td>
     </tr>`).join('') : `<tr><td colspan="7" class="empty">No unchecked loans found across any recorded day. 🎉</td></tr>`;
 
