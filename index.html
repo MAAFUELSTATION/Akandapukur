@@ -5154,8 +5154,9 @@ function escapeHtml(str){
     var absentDays = c.A + c.H * 0.5;
     var ded = Math.min(salary, absentDays * perDay);
     var adv = Number((d.adv[month] || {})[id]) || 0;
-    var leaves = c.A + c.H + c.L, marked = c.P + leaves;
-    var bonus = (marked === days && leaves <= cfg.maxLeaves) ? cfg.bonus : 0;
+    var leaves = c.A + c.H + c.L, unmarked = 0;
+    for(i = 1; i <= days; i++){ if(dow(i) !== 0 && !cell(d.att, id, i)) unmarked++; }
+    var bonus = (unmarked === 0 && leaves <= cfg.maxLeaves) ? cfg.bonus : 0;
     var eat = 0, not = 0;
     for(i = 1; i <= days; i++){ v = cell(d.meal, id, i); if(v === 'E') eat++; else if(v === 'N') not++; }
     var hotel = eat * cfg.mealRateEat, refund = not * cfg.mealRateNot, ss = ssOf(id);
@@ -5185,7 +5186,7 @@ function escapeHtml(str){
       ? 'Tap a cell to cycle: <span><b class="as-cell P">P</b>Present</span><span><b class="as-cell A">A</b>Absent (deducted)</span><span><b class="as-cell H">½</b>Half day</span><span><b class="as-cell L">L</b>Paid leave</span><button class="btn ghost small" data-act="allp">Mark blank days Present up to today</button>'
       : 'Tap a cell to cycle: <span><b class="as-cell E">E</b>Eaten (hotel is paid)</span><span><b class="as-cell N">N</b>Not eaten (amount added to salary)</span><button class="btn ghost small" data-act="alle">Mark blank days Eaten up to today</button>';
     var foot = kind === 'att'
-      ? '<div class="hint">Sundays are shaded. Blank days are not deducted, so mark absences as A. The full-attendance bonus needs every day of the month marked and leaves (A, ½, L) within the allowed number above.</div>'
+      ? '<div class="hint">Sundays are shaded. Blank days are not deducted, so mark absences as A. The full-attendance bonus needs every day except Sundays marked and leaves (A, ½, L) within the allowed number above.</div>'
       : '<div class="as-box"><div><span>Hotel rate (eaten)</span><b>' + inr(D().cfg.mealRateEat) + '</b></div><div><span>Staff amount (not eaten)</span><b>' + inr(D().cfg.mealRateNot) + '</b></div><div><span>Meals eaten</span><b>' + totEat + '</b></div><div><span>Total to pay the hotel</span><b>' + inr(totHotel) + '</b></div></div><div class="hint">One meal per day. Blank days count as neither, so mark every day for an accurate hotel bill.</div>';
     return '<div class="as-legend">' + legend + '</div><div class="as-wrap"><table class="as-grid">' + head(days, extra) + rows + '</table></div>' + foot;
   }
@@ -6160,7 +6161,8 @@ function unmarkStaffPresentFromNozzle(date, staffId){
     }
   }
   const row = a.att[m] && a.att[m][staffId];
-  if(row && row[d] === 'P') delete row[d];
+  const wasAuto = !!(a.auto && a.auto[m] && a.auto[m][staffId] && a.auto[m][staffId][d]);
+  if(wasAuto && row && row[d] === 'P') delete row[d];
   if(a.auto && a.auto[m] && a.auto[m][staffId]) delete a.auto[m][staffId][d];
   const r = document.getElementById('attSalRoot');
   if(window.renderAttSalTab && r && r.childElementCount){ try{ window.renderAttSalTab(); }catch(e){} }
